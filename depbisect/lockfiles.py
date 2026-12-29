@@ -251,6 +251,8 @@ def _parse_uv(data: dict, filename: str) -> Snapshot:
                 reject(f"{name} has a non-universal or non-PyPI wheel")
             if not isinstance(wheel.get("hash"), str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", wheel["hash"]):
                 reject(f"{name} has invalid wheel hash metadata")
+            if "size" in wheel and (type(wheel["size"]) is not int or wheel["size"] <= 0):
+                reject(f"{name} has invalid wheel size metadata")
         pins[name] = version
 
     if root is None:
