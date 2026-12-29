@@ -521,6 +521,8 @@ project** using the public PyPI registry. It requires a complete reachable
 dependency graph, one exact version per package, universal Python wheels
 (`py3-none-any` or `py2.py3-none-any`), and a simple Python lower bound
 (`>=3.11`, optionally with an upper bound, e.g. `>=3.11,<3.14`).
+If provided, a wheel's `size` must be a positive integer; it is not checked
+against the artifact itself.
 The virtual root is excluded from the package pins. The project directory is
 copied for testing rather than installed automatically.
 
