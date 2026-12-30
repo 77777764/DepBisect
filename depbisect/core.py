@@ -31,7 +31,7 @@ def read_pins(path: Path, *, data: bytes | None = None) -> dict[str, str]:
         text = data[bom_offset:].decode("utf-8")
     except UnicodeDecodeError as exc:
         offset = bom_offset + exc.start
-        line = data[:offset].replace(b"\r\n", b"\n").replace(b"\r", b"\n").count(b"\n") + 1
+        line = len((data[bom_offset:offset].decode("utf-8") + "x").splitlines())
         raise ValueError(f"{path.name}:{line}: invalid UTF-8 at byte offset {offset}") from None
     result = {}
     for number, raw in enumerate(text.splitlines(), 1):

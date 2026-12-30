@@ -52,6 +52,8 @@ class Core(unittest.TestCase):
             ("after_valid_pin_bom_crlf", b"\xef\xbb\xbfgood==1.0\r\nsecret-pkg==\xff\r\n", 2, 26),
             ("immediately_after_bom", b"\xef\xbb\xbf\xff\n", 1, 3),
             ("lone_cr", b"good==1.0\r\xff\r", 2, 10),
+            ("unicode_ls", "good==1.0\u2028secret-pkg==".encode("utf-8") + b"\xff", 2, 24),
+            ("bom_unicode_ps", b"\xef\xbb\xbf" + "good==1.0\u2029secret-pkg==".encode("utf-8") + b"\xff", 2, 27),
             ("truncated_bom", b"\xef\xbb", 1, 0),
         )
         with tempfile.TemporaryDirectory() as tmp:
