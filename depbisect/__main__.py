@@ -330,7 +330,7 @@ def _validate_one(parser, args, extra):
 
 
 def _check_wheelhouse(parser, args, extra):
-    from .wheelhouse import inventory
+    from .wheelhouse import inventory, verify_hashes
 
     if extra:
         parser.error("unexpected arguments after --")
@@ -347,6 +347,9 @@ def _check_wheelhouse(parser, args, extra):
     bad, _ = _load_cli_snapshot(parser, args.bad, bad_format)
     validate_pair(good, bad)
     report = inventory(good.pins, bad.pins, args.wheelhouse)
+    if args.verify_hashes:
+        report["integrity"] = verify_hashes(report, good, bad, args.wheelhouse)
+        report["note"] = "Filename inventory with locked SHA-256 byte checks; see integrity for results."
     if args.json:
         print(json.dumps(report, indent=2))
     else:
@@ -356,7 +359,14 @@ def _check_wheelhouse(parser, args, extra):
             print(f"{entry['name']}=={entry['version']} ({', '.join(entry['snapshots'])})")
         if report["ignored_wheel_filenames"]:
             print(f"Ignored wheel filenames: {len(report['ignored_wheel_filenames'])}")
-    return 1 if report["missing"] else 0
+        if args.verify_hashes:
+            integrity = report["integrity"]
+            print(integrity["note"])
+            for check in integrity["packages"]:
+                print(f"{check['snapshot']}: {check['name']}=={check['version']}: {check['status']}")
+                for artifact in check["artifacts"]:
+                    print(f"  {artifact['status']}: {artifact['filename']!r}")
+    return 1 if report["missing"] or (args.verify_hashes and not report["integrity"]["verified"]) else 0
 
 
 def _check_output(parser, option, target):
@@ -514,6 +524,8 @@ def _run(argv):
     p.add_argument("--input-format", choices=INPUT_FORMATS, default="auto")
     p.add_argument("--good-format", choices=INPUT_FORMATS)
     p.add_argument("--bad-format", choices=INPUT_FORMATS)
+    p.add_argument("--verify-hashes", action="store_true",
+                   help="verify local wheel bytes against SHA-256 in two supported uv locks")
     p.add_argument("--json", action="store_true")
     _add_json_errors(p)
     p = sub.add_parser("validate", help="check one snapshot without executing anything")
