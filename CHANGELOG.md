@@ -1,5 +1,12 @@
 # Release notes
 
+## Unreleased
+
+- Add opt-in `summarize --json` for machine-readable summaries of saved bisect
+  reports. It prints the validated fields used by the Markdown summary and
+  omits commands, paths and unfiltered free-text reasons. Markdown output is
+  unchanged.
+
 ## 0.5.0
 
 - Add opt-in `bisect --repeats N` for candidate stability checks (#2).

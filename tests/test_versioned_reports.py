@@ -132,20 +132,24 @@ class VersionedReportTests(unittest.TestCase):
         _, valid, _, _ = request("bisect-found", versioned=True)
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "report.json"
-            def render(document):
+            def render(document, *options):
                 target.write_text(json.dumps(document), encoding="utf-8")
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out):
-                    self.assertEqual(main(["summarize", str(target)]), 0)
+                    self.assertEqual(main(["summarize", str(target), *options]), 0)
                 return out.getvalue()
             self.assertEqual(render(valid), render(valid["report"]))
             self.assertIn("FOUND", render(valid))
+            # The machine-readable summary is version-agnostic as well.
+            self.assertEqual(render(valid, "--json"), render(valid["report"], "--json"))
+            self.assertEqual(json.loads(render(valid, "--json"))["status"], "FOUND")
             for invalid in ({**valid, "schema_version": 99}, {**valid, "schema_version": True},
                             {**valid, "mode": "probe"}, {**valid, "report": []}):
-                target.write_text(json.dumps(invalid), encoding="utf-8")
-                with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
-                    main(["summarize", str(target)])
-                self.assertEqual(caught.exception.code, 2)
+                for options in ((), ("--json",)):
+                    target.write_text(json.dumps(invalid), encoding="utf-8")
+                    with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
+                        main(["summarize", str(target), *options])
+                    self.assertEqual(caught.exception.code, 2)
 
 
 if __name__ == "__main__":

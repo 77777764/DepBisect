@@ -478,8 +478,10 @@ def _run(argv):
     parser = _Parser(description="Isolate dependency regressions with reproducible tests.")
     parser.add_argument("--version", action="version", version=f"DepBisect {__version__}")
     sub = parser.add_subparsers(dest="mode", required=True)
-    p = sub.add_parser("summarize", help="format a saved bisect report as Markdown")
+    p = sub.add_parser("summarize", help="format a saved bisect report as Markdown or JSON")
     p.add_argument("report", type=Path, help="JSON file from bisect --json (plain or versioned)")
+    p.add_argument("--json", action="store_true",
+                   help="print the summary as JSON instead of Markdown")
     p = sub.add_parser("verify-report", help="compare local snapshots with the hashes in a saved bisect report")
     p.add_argument("report", type=Path, help="JSON file from bisect --json (plain or versioned)")
     p.add_argument("good", type=Path, help="local file to compare with the recorded known-good hash")
@@ -629,7 +631,7 @@ def _run(argv):
         if args.mode == "summarize":
             if extra:
                 parser.error("unexpected test arguments")
-            print(summarize(args.report))
+            print(summarize(args.report, as_json=args.json))
             return 0
         good_format = bad_format = args.input_format
         if args.mode == "diff":

@@ -705,6 +705,22 @@ checks. Review the package names and versions before sharing. The formatter
 omits commands, paths, subprocess output and free-text reasons. It reads
 only the saved report and never runs tests or posts the result.
 
+Add `--json` to print the same validated fields as a JSON object instead of
+Markdown:
+
+```bash
+python -m depbisect summarize report.json --json
+```
+
+The fields are `status`, `one_minimal`, `note` (a stable code such as
+`REPORTED_1_MINIMAL`, `MINIMALITY_UNVERIFIED`, `IDENTICAL_PINS`,
+`NO_PASSING_BASELINE`, `NO_REPRODUCED_FAILURE`, `NO_BASELINE_ATTEMPT` or
+`NO_CHANGED_ATTEMPT`), `attempts`, `repeats`, `outcomes`, `candidate_changes`,
+`failing_subset` (`name`, `before`, `after`), `unknown_removals`,
+`budget_skipped_removals`, `time_budget_exhausted` and `snapshot_format`.
+Both renderings apply the same validation and agree on those values, and
+plain and `--report-version 1` reports produce identical output.
+
 A successful summary exits 0 for every bisect status. Unreadable files and
 invalid reports exit 2.
 
