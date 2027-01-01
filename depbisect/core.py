@@ -182,7 +182,7 @@ def isolate(changes: tuple[Change, ...], probe: Callable, budget: int = 64, *, r
             if deadline is not None and deadline.remaining() <= 0:
                 outcome, reason, reason_code = Outcome.UNKNOWN, "search time budget exhausted", "time_budget_exhausted"
             trials.append(Trial(key, outcome, reason, duration, phase, reason_code,
-                                getattr(observation, "phase_seconds", {})))
+                                dict(getattr(observation, "phase_seconds", {}))))
             outcomes.append(outcome)
             if reason_code == "time_budget_exhausted":
                 if deadline is not None:
