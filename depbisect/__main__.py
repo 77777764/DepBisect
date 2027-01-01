@@ -13,6 +13,8 @@ from .core import DIST_NAME, Outcome, SearchDeadline, apply, canonical, diff, is
 from .lockfiles import (
     INPUT_FORMATS,
     _decode_snapshot,
+    auto_format,
+    inspect_snapshot_format,
     read_snapshot_with_hash,
     validate_pair,
     validate_snapshot,
@@ -329,6 +331,41 @@ def _validate_one(parser, args, extra):
     return 0
 
 
+def _inspect_format(parser, args, extra):
+    """Report which supported format an input is, without parsing it as a run."""
+    if extra:
+        parser.error("unexpected test arguments")
+    if args.snapshot == "-":
+        stream = getattr(sys.stdin, "buffer", None)
+        if stream is None:
+            parser.error("standard input is unavailable", _PATH)
+        data, source, auto, suffix = stream.read(), Path("<stdin>"), None, None
+    else:
+        source = Path(args.snapshot)
+        data = source.read_bytes()
+        auto, suffix = auto_format(source), source.suffix.lower() or None
+    result = inspect_snapshot_format(data, source, auto=auto)
+    if args.json:
+        print(json.dumps({
+            "status": result.status,
+            "source": str(args.snapshot),
+            "suffix": suffix,
+            "auto_format": result.auto_format,
+            "content_format": result.content_format,
+            "candidate_formats": list(result.candidates),
+            "detail": result.detail,
+            "rejections": result.rejections,
+        }, indent=2))
+    else:
+        print(f"Status: {result.status} | auto: {result.auto_format or 'unavailable'}"
+              f" | content: {result.content_format or 'none'}")
+        print(f"Detail: {result.detail}")
+        if result.status != "RECOGNIZED":
+            for name, reason in result.rejections.items():
+                print(f"Rejected {name}: {reason}")
+    return 0 if result.status == "RECOGNIZED" else 1
+
+
 def _check_wheelhouse(parser, args, extra):
     from .wheelhouse import inventory, verify_hashes
 
@@ -528,6 +565,11 @@ def _run(argv):
                    help="verify local wheel bytes against SHA-256 in two supported uv locks")
     p.add_argument("--json", action="store_true")
     _add_json_errors(p)
+    p = sub.add_parser("inspect-format",
+                       help="report the supported format an input reads as, without probing")
+    p.add_argument("snapshot", help="snapshot to inspect; use - for stdin")
+    p.add_argument("--json", action="store_true")
+    _add_json_errors(p)
     p = sub.add_parser("validate", help="check one snapshot without executing anything")
     p.add_argument("snapshot", help="flat pins or uv snapshot to check; use - for stdin")
     p.add_argument("--input-format", choices=INPUT_FORMATS, default="auto",
@@ -555,6 +597,8 @@ def _run(argv):
             return _check_wheelhouse(parser, args, extra)
         if args.mode == "validate":
             return _validate_one(parser, args, extra)
+        if args.mode == "inspect-format":
+            return _inspect_format(parser, args, extra)
         if args.mode == "export-pins":
             if extra:
                 parser.error("unexpected test arguments")

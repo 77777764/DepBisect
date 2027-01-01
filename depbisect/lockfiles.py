@@ -101,10 +101,15 @@ def read_snapshot(path: Path, *, input_format: str = "auto") -> Snapshot:
     return read_snapshot_with_hash(path, input_format=input_format)[0]
 
 
+def auto_format(path: Path) -> str:
+    """Return the format auto detection picks from the filename alone."""
+    return "uv" if path.suffix.lower() == ".lock" else "flat"
+
+
 def _snapshot_format(path: Path, input_format: str):
     if input_format not in INPUT_FORMATS:
         raise ValueError("input format must be auto, flat or uv")
-    chosen = ("uv" if path.suffix.lower() == ".lock" else "flat") if input_format == "auto" else input_format
+    chosen = auto_format(path) if input_format == "auto" else input_format
     if chosen == "uv" and tomllib is None:
         raise ValueError("uv.lock parsing requires Python 3.11+; flat pins work on 3.10")
     return chosen
@@ -309,6 +314,79 @@ def _parse_uv(data: dict, filename: str) -> Snapshot:
         _graph=graph,
         wheel_hashes=wheel_hashes,
     )
+
+
+@dataclass(frozen=True)
+class FormatInspection:
+    """Static answer to which supported format a byte stream could be."""
+
+    status: str
+    detail: str
+    auto_format: str | None
+    content_format: str | None
+    candidates: tuple[str, ...]
+    rejections: dict[str, str]
+
+
+def _static_format_error(data: bytes, source: Path, input_format: str) -> str | None:
+    """Explain why the bytes are not that format, without quoting document text."""
+    if input_format == "flat":
+        try:
+            read_pins(source, data=data)
+        except ValueError as exc:
+            return str(exc)
+        return None
+    if tomllib is None:
+        return "uv lock parsing requires Python 3.11+; flat pins work on 3.10"
+    try:
+        value = tomllib.loads(data.decode("utf-8"))
+    except UnicodeDecodeError:
+        return f"{source.name}: invalid UTF-8"
+    except tomllib.TOMLDecodeError:
+        # Like parsing, never echo arbitrary potentially private TOML content.
+        return f"{source.name}: invalid uv TOML"
+    try:
+        _parse_uv(value, source.name)
+    except ValueError as exc:
+        return str(exc)
+    return None
+
+
+def inspect_snapshot_format(data: bytes, source: Path, *, auto: str | None) -> FormatInspection:
+    """Report which supported format the bytes are, without changing auto detection.
+
+    `auto` is the format a real run would select from the filename, or None when
+    the source has no filename. Both formats are checked for content only, so a
+    misleading suffix or an unsupported file is named instead of being guessed.
+    """
+    rejections = {}
+    candidates = []
+    for candidate in ("flat", "uv"):
+        error = _static_format_error(data, source, candidate)
+        if error is None:
+            candidates.append(candidate)
+        else:
+            rejections[candidate] = error
+    content_format = candidates[0] if len(candidates) == 1 else None
+    if not candidates:
+        status = "UNSUPPORTED"
+        detail = "the content is neither supported flat pins nor a supported uv lock"
+    elif len(candidates) > 1:
+        status = "AMBIGUOUS"
+        detail = ("the content matches more than one supported format, so neither can be assumed: "
+                  + ", ".join(candidates))
+    elif auto is None:
+        status = "AMBIGUOUS"
+        detail = ("the source has no filename, so auto detection cannot select a format; "
+                  f"pass --input-format {content_format}")
+    elif auto != content_format:
+        status = "AMBIGUOUS"
+        detail = (f"auto detection selects {auto} from the filename, but the content is {content_format}; "
+                  f"pass --input-format {content_format}")
+    else:
+        status = "RECOGNIZED"
+        detail = f"the filename and the content both select {content_format}"
+    return FormatInspection(status, detail, auto, content_format, tuple(candidates), rejections)
 
 
 def validate_snapshot(snapshot: Snapshot, *, python_info=None) -> None:

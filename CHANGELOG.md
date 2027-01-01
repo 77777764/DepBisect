@@ -1,5 +1,11 @@
 # Release notes
 
+## Unreleased
+
+- Add read-only `inspect-format SNAPSHOT` to report whether an input is a
+  recognized flat or uv snapshot, or ambiguous or unsupported, without probing.
+  Filename auto detection keeps its existing defaults.
+
 ## 0.5.0
 
 - Add opt-in `bisect --repeats N` for candidate stability checks (#2).

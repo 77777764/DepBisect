@@ -522,6 +522,27 @@ Each override accepts `auto`, `flat`, or `uv`. An omitted option inherits
 A parse error stops the comparison without trying another format. `bisect`
 still requires two snapshots of the same format.
 
+To see how an input will be read before running anything, inspect it. This is
+a read-only static check: it parses no probe, creates no environment and uses
+no network.
+
+```bash
+python -m depbisect inspect-format good-requirements.lock
+python -m depbisect inspect-format - --json < good-uv.txt
+```
+
+`inspect-format` reports `RECOGNIZED` when the filename and the content agree,
+`AMBIGUOUS` when auto detection would read the file as another format, when the
+content matches more than one format, or when stdin has no filename to detect
+from, and `UNSUPPORTED` when neither supported format accepts the content. It
+checks the content against both formats, so flat pins in a `.lock` file, uv lock
+contents in a `.txt` file and malformed TOML are named instead of guessed. An
+ambiguous result states the `--input-format` to pass; auto detection itself is
+unchanged. The exit code is **0 for a recognized input, 1 for an ambiguous or
+unsupported one and 2 for an unreadable file or usage error**. `--json` adds
+`source`, `suffix`, `auto_format`, `content_format`, `candidate_formats`,
+`detail` and per-format `rejections`.
+
 By default, `diff` compares the exact version strings. To treat equivalent
 PEP 440 versions such as `1.0` and `1.0.0` as equal, install the optional
 extra with `python -m pip install 'depbisect-cli[pep440]'` and run
