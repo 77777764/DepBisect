@@ -5,7 +5,7 @@ import hashlib
 from pathlib import Path
 import re
 import sys
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from .core import DIST_NAME, PIN, VERSION, Change, canonical, read_pins
 
@@ -40,6 +40,9 @@ class Snapshot:
     upper_python: tuple[int, int, int] | None = None
     direct_dependencies: frozenset[str] | None = None
     _graph: dict[str, list[str]] | None = field(default=None, repr=False, compare=False)
+    wheel_hashes: dict[str, tuple[tuple[str, str], ...]] | None = field(
+        default=None, repr=False, compare=False
+    )
 
     def role(self, name: str) -> str:
         if name not in self.pins:
@@ -197,6 +200,7 @@ def _parse_uv(data: dict, filename: str) -> Snapshot:
         reject("missing package entries")
 
     pins = {}
+    wheel_hashes = {}
     graph = {}
     root = None
     root_metadata_names = None
@@ -232,6 +236,7 @@ def _parse_uv(data: dict, filename: str) -> Snapshot:
         wheels = package.get("wheels")
         if not isinstance(wheels, list) or not wheels:
             reject(f"{name} has no locked wheel")
+        artifacts = []
         for wheel in wheels:
             keys_only(wheel, {"url", "hash", "size", "upload-time"}, f"wheel of {name}")
             url = wheel.get("url")
@@ -253,6 +258,9 @@ def _parse_uv(data: dict, filename: str) -> Snapshot:
                 reject(f"{name} has invalid wheel hash metadata")
             if "size" in wheel and (type(wheel["size"]) is not int or wheel["size"] <= 0):
                 reject(f"{name} has invalid wheel size metadata")
+            # This is metadata only: never open or download the lock URL.
+            artifacts.append((unquote(parsed.path.rsplit("/", 1)[-1]), wheel["hash"][7:]))
+        wheel_hashes[name] = tuple(artifacts)
         pins[name] = version
 
     if root is None:
@@ -286,6 +294,7 @@ def _parse_uv(data: dict, filename: str) -> Snapshot:
         upper,
         direct_dependencies=frozenset(graph[root]),
         _graph=graph,
+        wheel_hashes=wheel_hashes,
     )
 
 

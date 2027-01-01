@@ -134,6 +134,22 @@ class SearchDeadline:
         return max(0.0, self.clock() - self.started)
 
 
+def _validated_changes(changes) -> tuple[Change, ...]:
+    """Require one real before/after difference per package, as diff() produces."""
+    changes = tuple(changes)
+    seen = set()
+    for change in changes:
+        if not isinstance(change.name, str) or not DIST_NAME.fullmatch(change.name):
+            raise ValueError(f"invalid package name in changes: {change.name!r}")
+        name = canonical(change.name)
+        if name in seen:
+            raise ValueError(f"duplicate change for package {name}")
+        if change.before == change.after:
+            raise ValueError(f"change for package {name} has no before/after difference")
+        seen.add(name)
+    return changes
+
+
 def isolate(changes: tuple[Change, ...], probe: Callable, budget: int = 64, *, repeats: int = 1,
             deadline: SearchDeadline | None = None, find_disjoint: bool = False) -> Result:
     """Find locally 1-minimal failing subsets under one shared search allowance."""
@@ -141,6 +157,7 @@ def isolate(changes: tuple[Change, ...], probe: Callable, budget: int = 64, *, r
         raise ValueError("budget must be an integer >= 2")
     if type(repeats) is not int or repeats < 1:
         raise ValueError("repeats must be a positive integer")
+    changes = _validated_changes(changes)
     cache = {}
     trials = []
     def evaluate(candidate):

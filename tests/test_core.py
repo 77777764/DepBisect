@@ -96,6 +96,37 @@ class Core(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "budget"):
                     isolate(self.changes, probe, budget=budget)
 
+    def test_invalid_changes_rejected_before_probing(self):
+        def probe(changes):
+            self.fail("invalid changes must not execute any probes")
+
+        update = Change("foo-bar", "1", "2")
+        duplicate = "duplicate change for package foo-bar"
+        cases = (
+            ((update, update), duplicate),
+            ((update, Change("foo-bar", "1", "3")), duplicate),
+            ((update, Change("Foo_.Bar", None, "2")), duplicate),
+            ((Change("foo-bar", "1", "1"),), "package foo-bar has no before/after difference"),
+            ((update, Change("baz", None, None)), "package baz has no before/after difference"),
+            *(((update, Change(name, "1", "2")), "invalid package name")
+              for name in ("", "demo-", "foo bar", "foo==1", "foo\n", None)),
+        )
+        for changes, message in cases:
+            with self.subTest(changes=changes):
+                with self.assertRaisesRegex(ValueError, message):
+                    isolate(changes, probe)
+
+    def test_diff_changes_are_isolated_unmodified(self):
+        good = {"Foo_Bar": "1", "gone": "1", "same": "1", "zeros": "1.0"}
+        bad = {"Foo_Bar": "2", "new": "1", "same": "1", "zeros": "1.0.0"}
+        changes = diff(good, bad)
+        self.assertEqual([c.name for c in changes], ["Foo_Bar", "gone", "new", "zeros"])
+        # A one-shot iterable must reach the search intact after validation.
+        for supplied in (changes, iter(changes)):
+            result = isolate(supplied, lambda c: (Outcome.FAIL if len(c) == 4 else Outcome.PASS, "test"))
+            self.assertEqual(result.status, "FOUND")
+            self.assertEqual(result.changes, changes)
+
     def test_integer_budget_preserves_complete_repeat_groups(self):
         for budget, repeats, expected_calls in ((2, 1, 2), (4, 2, 4), (5, 2, 4)):
             with self.subTest(budget=budget, repeats=repeats):

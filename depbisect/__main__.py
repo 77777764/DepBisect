@@ -152,6 +152,8 @@ def _pep440_changes(good, bad, changes, detailed):
 
 
 def _validate_execution_args(parser, args):
+    if args.save_report is not None:
+        _check_output(parser, "--save-report", args.save_report)
     if not args.execute:
         parser.error(f"{args.mode} executes trusted code; pass --execute only after reviewing it")
     if not args.allow_index and args.wheelhouse is None:
@@ -287,10 +289,10 @@ def _probe_one(parser, args, extra):
     }
     if snapshot.format == "uv":
         report["reproducibility_note"] = _UV_PROJECTION_NOTE
-    if args.json:
+    if args.json or args.save_report is not None:
         report["runtime"] = _runtime(args, selected)
         _emit_report(args, report)
-    else:
+    if not args.json:
         print(f"Status: {outcome.value} | probes: 1 | probe time: {duration:.2f}s")
         print(f"Reason: {reason}")
         if selected:
@@ -328,7 +330,7 @@ def _validate_one(parser, args, extra):
 
 
 def _check_wheelhouse(parser, args, extra):
-    from .wheelhouse import inventory
+    from .wheelhouse import inventory, verify_hashes
 
     if extra:
         parser.error("unexpected arguments after --")
@@ -345,6 +347,9 @@ def _check_wheelhouse(parser, args, extra):
     bad, _ = _load_cli_snapshot(parser, args.bad, bad_format)
     validate_pair(good, bad)
     report = inventory(good.pins, bad.pins, args.wheelhouse)
+    if args.verify_hashes:
+        report["integrity"] = verify_hashes(report, good, bad, args.wheelhouse)
+        report["note"] = "Filename inventory with locked SHA-256 byte checks; see integrity for results."
     if args.json:
         print(json.dumps(report, indent=2))
     else:
@@ -354,7 +359,21 @@ def _check_wheelhouse(parser, args, extra):
             print(f"{entry['name']}=={entry['version']} ({', '.join(entry['snapshots'])})")
         if report["ignored_wheel_filenames"]:
             print(f"Ignored wheel filenames: {len(report['ignored_wheel_filenames'])}")
-    return 1 if report["missing"] else 0
+        if args.verify_hashes:
+            integrity = report["integrity"]
+            print(integrity["note"])
+            for check in integrity["packages"]:
+                print(f"{check['snapshot']}: {check['name']}=={check['version']}: {check['status']}")
+                for artifact in check["artifacts"]:
+                    print(f"  {artifact['status']}: {artifact['filename']!r}")
+    return 1 if report["missing"] or (args.verify_hashes and not report["integrity"]["verified"]) else 0
+
+
+def _check_output(parser, option, target):
+    if target.exists() or target.is_symlink():
+        parser.error(f"{option} must name a new file; existing files are not overwritten", _PATH)
+    if not target.parent.is_dir():
+        parser.error(f"{option} parent directory must exist", _PATH)
 
 
 def _write_pins(target, pins):
@@ -388,7 +407,10 @@ def _is_json_errors(arg):
     return arg.startswith("--json-") and "--json-errors".startswith(arg)
 
 
-def _report_options(parser):
+def _report_options(parser, *, save=False):
+    if save:
+        parser.add_argument("--save-report", type=Path, metavar="FILE",
+                            help="save the JSON run report to a new file without changing stdout")
     parser.add_argument("--report-version", type=int, choices=(REPORT_VERSION,),
                         help="wrap --json output in the selected report format version")
 
@@ -396,7 +418,17 @@ def _report_options(parser):
 def _emit_report(args, payload):
     if args.report_version is not None:
         payload = envelope(args.mode, payload, version=args.report_version)
-    print(json.dumps(payload, indent=2))
+    text = json.dumps(payload, indent=2)
+    target = getattr(args, "save_report", None)
+    if target is not None:
+        # A different process may have created the file while the probes ran.
+        try:
+            with target.open("x", encoding="utf-8") as stream:
+                print(text, file=stream)
+        except OSError as exc:
+            raise OSError(f"cannot write --save-report {target}: {exc}") from exc
+    if args.json:
+        print(text)
 
 
 def _add_json_errors(parser):
@@ -421,7 +453,7 @@ def _run(argv):
                        help="format of both input snapshots (default: auto; .lock means uv, otherwise flat)")
         p.add_argument("--json", action="store_true")
         _add_json_errors(p)
-        _report_options(p)
+        _report_options(p, save=name == "bisect")
         if name == "diff":
             p.add_argument("--good-format", choices=INPUT_FORMATS,
                            help="override --input-format for the known-good snapshot")
@@ -470,7 +502,7 @@ def _run(argv):
                    help="snapshot format (default: auto; .lock means uv, otherwise flat)")
     p.add_argument("--json", action="store_true")
     _add_json_errors(p)
-    _report_options(p)
+    _report_options(p, save=True)
     p.add_argument("--project", type=Path, required=True)
     p.add_argument("--project-subdir", metavar="DIR",
                    help="run the test in this relative directory of the copied project")
@@ -492,6 +524,8 @@ def _run(argv):
     p.add_argument("--input-format", choices=INPUT_FORMATS, default="auto")
     p.add_argument("--good-format", choices=INPUT_FORMATS)
     p.add_argument("--bad-format", choices=INPUT_FORMATS)
+    p.add_argument("--verify-hashes", action="store_true",
+                   help="verify local wheel bytes against SHA-256 in two supported uv locks")
     p.add_argument("--json", action="store_true")
     _add_json_errors(p)
     p = sub.add_parser("validate", help="check one snapshot without executing anything")
@@ -582,11 +616,9 @@ def _run(argv):
             scope = {"included": sorted(included), "total_changes": len(changes)}
             changes = tuple(c for c in changes if c.name in included)
         if args.write_candidate is not None:
-            target = args.write_candidate
-            if target.exists() or target.is_symlink():
-                parser.error("--write-candidate must name a new file; existing files are not overwritten", _PATH)
-            if not target.parent.is_dir():
-                parser.error("--write-candidate parent directory must exist", _PATH)
+            _check_output(parser, "--write-candidate", args.write_candidate)
+            if args.save_report is not None and args.save_report.resolve() == args.write_candidate.resolve():
+                parser.error("--save-report and --write-candidate must name different files", _PATH)
         runner, selected = _prepare_runner(parser, args, extra, good_snapshot, bad_snapshot)
         # The wall-clock search begins after input/interpreter preflight.
         deadline = SearchDeadline(args.time_budget) if args.time_budget is not None else None
@@ -606,7 +638,7 @@ def _run(argv):
             )
         if scope:
             report["scope"] = scope
-        if args.json:
+        if args.json or args.save_report is not None:
             report["runtime"] = _runtime(args, selected)
         report["inputs"] = {
             "good_sha256": good_sha256,
@@ -665,9 +697,9 @@ def _run(argv):
                     "status": "NOT_WRITTEN",
                     "reason": "no observed failing candidate available",
                 }
-        if args.json:
+        if args.json or args.save_report is not None:
             _emit_report(args, report)
-        else:
+        if not args.json:
             print(f"Status: {result.status} | probes: {len(result.trials)} | verified 1-minimal: {result.one_minimal}"
                   f" | probe time: {report['summary']['total_probe_seconds']:.2f}s")
             if selected:
