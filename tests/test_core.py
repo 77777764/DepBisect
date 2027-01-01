@@ -44,6 +44,35 @@ class Core(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, ":2: expected an exact name==version pin"):
                 read_pins(p)
 
+    def test_pins_invalid_utf8_reports_basename_line_and_offset(self):
+        cases = (
+            ("after_valid_pin_lf", b"good==1.0\nsecret-pkg==\xff\n", 2, 22),
+            ("after_valid_pin_bom_lf", b"\xef\xbb\xbfgood==1.0\nsecret-pkg==\xff\n", 2, 25),
+            ("after_valid_pin_crlf", b"good==1.0\r\nsecret-pkg==\xff\r\n", 2, 23),
+            ("after_valid_pin_bom_crlf", b"\xef\xbb\xbfgood==1.0\r\nsecret-pkg==\xff\r\n", 2, 26),
+            ("immediately_after_bom", b"\xef\xbb\xbf\xff\n", 1, 3),
+            ("lone_cr", b"good==1.0\r\xff\r", 2, 10),
+            ("unicode_ls", "good==1.0\u2028secret-pkg==".encode("utf-8") + b"\xff", 2, 24),
+            ("bom_unicode_ps", b"\xef\xbb\xbf" + "good==1.0\u2029secret-pkg==".encode("utf-8") + b"\xff", 2, 27),
+            ("truncated_bom", b"\xef\xbb", 1, 0),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "bad_pins.txt"
+            for name, payload, want_line, want_offset in cases:
+                with self.subTest(case=name):
+                    p.write_bytes(payload)
+                    with self.assertRaises(ValueError) as caught:
+                        read_pins(p)
+                    message = str(caught.exception)
+                    self.assertEqual(
+                        message,
+                        f"bad_pins.txt:{want_line}: invalid UTF-8 at byte offset {want_offset}",
+                    )
+                    self.assertNotIn("secret-pkg", message)
+                    self.assertNotIn("good==1.0", message)
+                    self.assertNotIn(str(p.parent), message)
+                    self.assertIsNone(caught.exception.__cause__)
+
     def test_pep440_versions_are_kept_as_written(self):
         versions = ("2026.12", "1!2.0", "1.0a1", "1.0rc1", "1.0.post2", "1.0-1", "1.0.dev3",
                     "1!1.0rc1.post2.dev3+cu121", "1.0+ubuntu.1", "1.0-Alpha.1", "v1.0")
